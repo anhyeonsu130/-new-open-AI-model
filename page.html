@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>루티</title>
+<style>
+  :root { --bg:#f7f8f5; --card:#fff; --text:#1d251f; --sub:#66736a; --line:#dde3dc; --accent:#2f7d4f; --on:#fff; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#141916; --card:#1e2521; --text:#e8eee9; --sub:#9aa89f; --line:#303a33; --accent:#63bd86; --on:#0d1a12; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.6 system-ui, sans-serif; }
+  main { max-width:720px; margin:0 auto; padding:20px 16px 140px; }
+  h1 { margin:0; font-size:26px; }
+  .sub { color:var(--sub); font-size:14px; margin:2px 0 16px; }
+  details, .msg { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px 14px; margin:10px 0; }
+  .msg { white-space:pre-wrap; overflow-wrap:anywhere; }
+  .me { background:var(--accent); color:var(--on); margin-left:48px; border:0; }
+  .src { margin-top:8px; font-size:13px; color:var(--sub); }
+  a { color:var(--accent); }
+  form { display:flex; gap:8px; flex-wrap:wrap; }
+  input { flex:1; min-width:0; padding:11px 12px; border:1px solid var(--line); border-radius:10px; background:var(--card); color:var(--text); font:inherit; }
+  button { padding:11px 18px; border:0; border-radius:10px; background:var(--accent); color:var(--on); font:inherit; font-weight:600; cursor:pointer; }
+  button:disabled { opacity:.5; cursor:default; }
+  #ask { position:fixed; left:0; right:0; bottom:0; padding:12px 16px; background:var(--bg); border-top:1px solid var(--line); }
+  #ask div { display:flex; gap:8px; max-width:688px; margin:0 auto; width:100%; }
+</style>
+</head>
+<body>
+<main>
+  <h1>🌱 루티</h1>
+  <p class="sub" id="status">불러오는 중…</p>
+  <details>
+    <summary>루티에게 가르치기</summary>
+    <form id="learn">
+      <input id="target" placeholder="웹 주소 또는 주제" maxlength="500" required>
+      <input id="token" type="password" placeholder="관리자 암호" hidden>
+      <button>배우기</button>
+    </form>
+    <div class="src" id="learned"></div>
+  </details>
+  <div id="log" aria-live="polite"></div>
+</main>
+<form id="ask">
+  <div>
+    <input id="question" placeholder="루티에게 물어보세요" maxlength="500" required autocomplete="off">
+    <button>보내기</button>
+  </div>
+</form>
+<script>
+const $ = id => document.getElementById(id);
+
+function add(text, cls) {
+  const div = document.createElement('div');
+  div.className = 'msg ' + (cls || '');
+  div.textContent = text;
+  $('log').appendChild(div);
+  div.scrollIntoView({block: 'end'});
+  return div;
+}
+
+function links(parent, label, items) {
+  if (!items || !items.length) return;
+  const box = document.createElement('div');
+  box.className = 'src';
+  box.append(label);
+  items.forEach((item, i) => {
+    const a = document.createElement('a');
+    a.textContent = `[${i + 1}] ${item.title}`;
+    if (/^https?:\/\//i.test(item.url)) a.href = item.url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    box.append(document.createElement('br'), a);
+  });
+  parent.appendChild(box);
+}
+
+async function call(path, body) {
+  const res = await fetch(path, body && {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error);
+  return data;
+}
+
+async function status() {
+  const s = await call('/api/status');
+  $('status').textContent = `웹에서 배운 문서 ${s.pages}개 · 모델 ${s.model}`;
+  $('token').hidden = !s.public;
+}
+
+$('ask').onsubmit = async e => {
+  e.preventDefault();
+  const question = $('question').value.trim();
+  const button = e.target.querySelector('button');
+  if (!question || button.disabled) return;
+  add(question, 'me');
+  $('question').value = '';
+  button.disabled = true;
+  const box = add('생각하는 중… (모르는 건 웹에서 찾아보고 있어요)');
+  try {
+    const r = await call('/api/ask', {question});
+    box.textContent = r.answer + (r.notes.length ? '\n\n⚠ ' + r.notes.join('\n⚠ ') : '');
+    links(box, '출처', r.sources);
+    status();
+  } catch (err) {
+    box.textContent = '⚠ ' + err.message;
+  }
+  button.disabled = false;
+  box.scrollIntoView({block: 'end'});
+};
+
+$('learn').onsubmit = async e => {
+  e.preventDefault();
+  const button = e.target.querySelector('button');
+  button.disabled = true;
+  $('learned').textContent = '배우는 중…';
+  try {
+    const r = await call('/api/learn', {target: $('target').value, token: $('token').value});
+    $('learned').textContent = r.errors.join('\n');
+    links($('learned'), `새로 배운 문서 ${r.learned.length}개`, r.learned);
+    status();
+  } catch (err) {
+    $('learned').textContent = '⚠ ' + err.message;
+  }
+  button.disabled = false;
+};
+
+status();
+</script>
+</body>
+</html>
